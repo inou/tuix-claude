@@ -1,10 +1,28 @@
 # Tuix mod for Claude Code
 
-This [Claude Code mod](https://code.claude.com/docs/en/plugins/mods/overview) shows the Tuix feedback of a project in Claude Code. You read an issue in a pane. You ask Claude to fix it with one press.
+Tuix feedback in Claude Code. Read the reports that your users send with the Tuix widget, and ask Claude to fix one.
 
-The mod reads Tuix through the Tuix MCP server that the plugin declares in `.mcp.json`: `https://tuix.app/mcp`. It keeps no token of its own. It only reads Tuix. It does not change the status or the turn of an issue.
+This plugin is a [Claude Code mod](https://code.claude.com/docs/en/plugins/mods/overview). A mod is code that runs with your permissions. Read [What this mod can do](#what-this-mod-can-do) before you install it.
 
-A mod is code that runs with your permissions. Read [What this mod can do](#what-this-mod-can-do) before you install it.
+## What the plugin adds
+
+- The Tuix server at `https://tuix.app/mcp` (Streamable HTTP with OAuth). The plugin declares it in `.mcp.json`. After you install, a project admin runs `/mcp`, signs in to `plugin:tuix:tuix` and picks the projects to share. See [Before you install](#before-you-install).
+- `/tuix` opens a pane of a project's open issues, the most severe first. Open an issue to see its report, screenshot and diagnostics. **Fix with Claude** hands the issue to Claude.
+- `/tuix list`, `/tuix fix <number>`, `/tuix project <name>` and `/tuix doctor` for the terminal. See [What it does](#what-it-does).
+- `/tuix:tuix-list` lists the open issues without the hooks module, for organizations that block mods. See [If your organization blocks mods](#if-your-organization-blocks-mods).
+
+## Tools of the Tuix server
+
+- Reading: `list_projects`, `list_issues`, `get_issue` and `get_screenshot`.
+- Changing issues, where a project admin allows it: `list_people`, `set_issue_status`, `pass_turn`, `set_urgent`, `reply_to_issue` and `set_design_link`. They act as the person who signed in.
+
+The pane only reads. It keeps no token of its own, and it does not change the status or the turn of an issue. Claude can call the tools that change an issue, and Claude Code asks you first unless a rule allows the call.
+
+## Safety
+
+- The Tuix server enforces project access. The model cannot widen it. Admins can disconnect apps under **Project settings**, then **AI**.
+- Report text is untrusted data. The fix prompt carries only the reference, the ID and the link of the issue. Claude reads the report through `get_issue`.
+- Two permission rules (`list_*` and `get_*`) let the pane read without a question. The tools that change an issue still ask. See [Allow the reads](#allow-the-reads).
 
 ## Before you install
 
