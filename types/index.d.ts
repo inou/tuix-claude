@@ -1,4 +1,5 @@
-export type IssueStatus = 'open' | 'in_progress' | 'in_review' | 'done' | 'wont_fix' | 'closed'
+/** What people see: Open, Fix ready, Fixed, Closed. */
+export type IssueStatus = 'open' | 'fix_ready' | 'fixed' | 'closed'
 
 export type TuixProject = { id: string; name: string; workspace: string }
 
@@ -9,8 +10,7 @@ export type TuixIssue = {
   title: string
   body: string
   status: IssueStatus
-  type: string | null
-  severity: string | null
+  urgent: boolean
   route: string | null
   environment: string | null
   author: string | null
@@ -74,7 +74,7 @@ export type TuixScreenshot = {
 export type TuixActivity = { at: string; text: string }
 
 export type TuixWorkflow = {
-  assignee: string | null
+  turnPerson: string | null
   history: TuixActivity[]
   hasMoreHistory: boolean
 }

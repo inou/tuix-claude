@@ -8,6 +8,7 @@ import { encode } from '../hooks/vendor/jpeg-encoder'
 import { ALPHA_PNG, PROGRESSIVE_JPEG, UI_JPEG, UI_PNG } from './fixtures/shots'
 import { base64Of, bytesOf, chunk, png, u32, zlibBomb, zlibRuns, zlibStored } from './png'
 import type { BombSpec, PngSpec } from './png'
+import { desktop, largest } from './thumbnail-inputs'
 
 const asPng = (bytes: Uint8Array): ThumbnailInput => ({ mediaType: 'image/png', base64: base64Of(bytes) })
 
@@ -177,15 +178,12 @@ describe('the PNG reader', () => {
   })
 })
 
-// A picture of two flat halves, left red and right blue, made of runs, so that it is big and small at once.
-const halves = (width: number, height: number): PngSpec => ({
-  width,
-  height,
-  type: 2,
-  depth: 8,
-  stream: 'runs',
-  sample: (x, _y, c) => (x < width / 2 ? [255, 0, 0] : [0, 0, 255])[c]!,
-})
+// Large PNGs are generated in the same interpreter as the tests. Allow time for fixture
+// construction as well as the codec. The release engines also run thumbnail.perf.ts.
+const largeImage = { timeoutMs: 60_000 }
+// Keep the byte-budget assertions independent of the wall clock. The deadline tests
+// below still exercise the production default, expired deadlines and short limits.
+const sizeTestLimit = 60_000
 
 describe('the thumbnail', () => {
   test('makes a JPEG of a screenshot that is small already, with the same size', () => {
@@ -210,21 +208,17 @@ describe('the thumbnail', () => {
     expect(near(pixelsOf(progressive).at(1, 30), [0xee, 0xe8, 0xdd], 10)).toBe(true)
   })
 
-  test('shrinks 2880 x 1800 to 800 x 500 in well under two seconds, with the colours where they were', () => {
-    const input = asPng(png(halves(2880, 1800)))
-    const started = Date.now()
-    const thumb = made(input)
-    const took = Date.now() - started
+  test('shrinks 2880 x 1800 to 800 x 500 with the colours where they were', largeImage, () => {
+    const thumb = made(desktop())
     const pixels = pixelsOf(thumb)
 
     expect([thumb.width, thumb.height]).toEqual([800, 500])
-    expect(took).toBeLessThan(2000)
     expect(thumb.jpegBase64.length).toBeLessThanOrEqual(92_000)
     expect(near(pixels.at(200, 250), [255, 0, 0], 12)).toBe(true)
     expect(near(pixels.at(600, 250), [0, 0, 255], 12)).toBe(true)
   })
 
-  test('averages the pixels under each new one: a thin line is a faint one, not a lost one', () => {
+  test('averages the pixels under each new one: a thin line is a faint one, not a lost one', largeImage, () => {
     // A white line one pixel wide on black. 3.6 pixels become one, so the line is 1/3.6 of 255 where it falls.
     const line = made(
       asPng(png({ width: 2880, height: 1800, type: 0, depth: 8, stream: 'runs', sample: x => (x === 1000 ? 255 : 0) })),
@@ -238,7 +232,7 @@ describe('the thumbnail', () => {
     expect(pixels.at(column + 4, 250)[0]!).toBeLessThan(12)
   })
 
-  test('keeps the shape, caps the height at 2000, and never makes a picture larger', () => {
+  test('keeps the shape, caps the height at 2000, and never makes a picture larger', largeImage, () => {
     const tall = made(asPng(png({ width: 1000, height: 3200, type: 0, depth: 8, stream: 'runs', sample: () => 128 })))
     const wide = made(asPng(png({ width: 1600, height: 100, type: 0, depth: 8, stream: 'runs', sample: () => 128 })))
     const small = made(asPng(png({ width: 100, height: 50, type: 0, depth: 8, stream: 'runs', sample: () => 128 })))
@@ -256,12 +250,10 @@ describe('the thumbnail', () => {
     expect(near(pixels.at(40, 60), [247, 199, 181], 12)).toBe(true)
   })
 
-  test('reads the largest picture it allows, 3200 x 3200', () => {
-    const started = Date.now()
-    const thumb = made(asPng(png({ width: 3200, height: 3200, type: 0, depth: 8, stream: 'runs', sample: () => 90 })))
+  test('reads the largest picture it allows, 3200 x 3200', largeImage, () => {
+    const thumb = made(largest())
 
     expect([thumb.width, thumb.height]).toEqual([800, 800])
-    expect(Date.now() - started).toBeLessThan(TIME_LIMIT_MS + 1000)
   })
 
   test('has the caps of what can arrive: 3200 pixels a side, one picture of 3200 x 3200', () => {
@@ -284,13 +276,13 @@ describe('the thumbnail', () => {
       png({ width: 900, height: 540, type: 2, depth: 8, sample: (x, y, c) => ((x * 7919 + y * 104729 + c * 31337 + ((x * y) % 251) * 17) * 2654435761 >>> 24) & 255 }),
     )
 
-    test('falls to a lower quality, then a lower width, as the budget falls', { timeoutMs: 60_000 }, () => {
+    test('falls to a lower quality, then a lower width, as the budget falls', largeImage, () => {
       const sizes: Thumb[] = []
       let budget = 10_000_000
 
       // Each pass asks for a copy one character shorter than the last one that came.
       for (let step = 0; step < 6; step += 1) {
-        const result = makeThumbnail(noise, budget)
+        const result = makeThumbnail(noise, budget, sizeTestLimit)
 
         if ('error' in result) break
 
@@ -305,14 +297,14 @@ describe('the thumbnail', () => {
       expect(new Set(sizes.map(one => one.jpegBase64.length)).size).toBe(6)
     })
 
-    test('says so when no step is small enough', { timeoutMs: 60_000 }, () => {
-      expect(makeThumbnail(noise, 1_000)).toEqual({ error: 'The screenshot is too detailed for a small copy.' })
-      expect(makeThumbnail({ mediaType: 'image/png', base64: UI_PNG }, 500)).toEqual({ error: 'The screenshot is too detailed for a small copy.' })
+    test('says so when no step is small enough', largeImage, () => {
+      expect(makeThumbnail(noise, 1_000, sizeTestLimit)).toEqual({ error: 'The screenshot is too detailed for a small copy.' })
+      expect(makeThumbnail({ mediaType: 'image/png', base64: UI_PNG }, 500, sizeTestLimit)).toEqual({ error: 'The screenshot is too detailed for a small copy.' })
     })
 
-    test('keeps a screenshot of 92,000 characters or less as the budget, and lets the caller change it', () => {
-      const thumb = made(asPng(png(halves(2880, 1800))))
-      const small = made(asPng(png(halves(2880, 1800))), thumb.jpegBase64.length)
+    test('keeps a screenshot of 92,000 characters or less as the budget, and lets the caller change it', largeImage, () => {
+      const thumb = made(desktop())
+      const small = made(desktop(), thumb.jpegBase64.length)
 
       expect(thumb.jpegBase64.length).toBeLessThanOrEqual(92_000)
       expect(small.jpegBase64).toBe(thumb.jpegBase64)
@@ -423,7 +415,7 @@ describe('what the thumbnail refuses', () => {
     expect(refused(asPng(png({ ...base, edit: zlib => Uint8Array.from(zlib, (_, i) => (i * 131 + 7) & 255) })))).toMatch(/^The PNG data is/)
   })
 
-  test('stops an inflate bomb at the size the header says', () => {
+  test('stops an inflate bomb at the size the header says', largeImage, () => {
     // A zlib stream of a few kilobytes that inflates to 40 MB, under a header that says 100 x 100 and 10,100 bytes.
     const flat = { width: 100, height: 100, type: 0 as const, depth: 8 as const, sample: () => 0, filters: [0] }
     const runs = zlibRuns(new Uint8Array(40_000_000), [1])
@@ -456,7 +448,7 @@ describe('what the thumbnail refuses', () => {
 
     // A short limit keeps the test fast on a slow CI runner. The blocks last far longer than the limit
     // on a fast machine too, so the stream stops at the deadline and not at its end.
-    test('stops at the deadline with a clean error, soon after it, from a file of a few hundred kilobytes', () => {
+    test('stops at the deadline with a clean error, soon after it, from a file of a few hundred kilobytes', largeImage, () => {
       const limit = 300
       const input = bombPng(10_000)
       const started = Date.now()
@@ -602,7 +594,7 @@ describe('what the thumbnail refuses', () => {
       expect(Date.now() - started).toBeLessThan(500)
     })
 
-    test('refuses a JPEG of 3200 x 3200 that needs more memory than the decoder may use, and reads one of 2000 x 2000', { timeoutMs: 60_000 }, () => {
+    test('refuses a JPEG of 3200 x 3200 that needs more memory than the decoder may use, and reads one of 2000 x 2000', largeImage, () => {
       const wide = (side: number) => {
         const data = new Uint8Array(side * side * 4)
 
@@ -621,7 +613,7 @@ describe('what the thumbnail refuses', () => {
       expect(made(wide(2000)).width).toBe(800)
     })
 
-    test('stops before a JPEG decodes, and between the steps of the ladder, when the time is up', () => {
+    test('stops before a JPEG decodes, and between the steps of the ladder, when the time is up', largeImage, () => {
       const side = 600
       const noise = new Uint8Array(side * side * 4)
 
@@ -631,7 +623,7 @@ describe('what the thumbnail refuses', () => {
       const slow = { error: 'The screenshot took too long to read.' }
 
       // Noise does not compress: 1,000 characters is not enough for any of the six steps.
-      expect(makeThumbnail(input, 1_000)).toEqual({ error: 'The screenshot is too detailed for a small copy.' })
+      expect(makeThumbnail(input, 1_000, sizeTestLimit)).toEqual({ error: 'The screenshot is too detailed for a small copy.' })
       // A deadline in the past: it has passed before the decode begins.
       expect(makeThumbnail(input, 1_000, -1)).toEqual(slow)
       expect(makeThumbnail(input, DEFAULT_BUDGET, -1)).toEqual(slow)

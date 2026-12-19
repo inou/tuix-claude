@@ -32,6 +32,7 @@ import {
   NARROWED_TEXT,
   NARROW_SECTIONS,
   PANE_READS,
+  PLUGIN_SERVER,
   READ_TOOLS,
   REPORT_SECTIONS,
   SCOPE_HINT,
@@ -61,8 +62,6 @@ import {
   isTextOnlyRefusal,
   isTuixToolName,
   issueLine,
-  issueSeverityOf,
-  issueTypeOf,
   issuesOf,
   matchProject,
   mcpServersOf,
@@ -105,7 +104,7 @@ import {
   tuixToolKind,
   uniqueServers,
   whereLines,
-  wordmarkDotSvg,
+  logoSvg,
 } from './tuix'
 import type { DoctorFacts, MetaInput, SectionLabel, SetupGuide, ToolName } from './tuix'
 
@@ -125,7 +124,7 @@ const USAGE = 'Usage: /tuix [list | fix <number> | project <name> | doctor]'
 const NO_SURFACE =
   'Tuix: nothing in this session draws panes (a cloud session or claude -p), so the issues are listed here.'
 // The names a Tuix connector has when the tool list does not show its tools yet.
-const KNOWN_SERVERS = ['Tuix', 'claude.ai Tuix', 'tuix']
+const KNOWN_SERVERS = [PLUGIN_SERVER, 'Tuix', 'claude.ai Tuix', 'tuix']
 // Connectors may still connect when the session starts, so a first load that did
 // not happen or failed tries again after these waits.
 const RETRIES = [5_000, 20_000, 60_000]
@@ -414,8 +413,8 @@ async function chooseProject($: Engine, list: readonly TuixProject[]): Promise<T
   return choice ?? null
 }
 
-// The pages of a list. While a rule allows the reads, it holds the blocking
-// issues first and up to MAX_PAGES pages. Otherwise it is one page, so each
+// The pages of a list. While a rule allows the reads, it holds up to MAX_PAGES
+// pages (Tuix lists the urgent issues first). Otherwise it is one page, so each
 // read stays one question.
 async function fetchIssues(
   $: Engine,
@@ -425,9 +424,8 @@ async function fetchIssues(
   isAllowed: boolean,
 ): Promise<{ issues: TuixIssue[]; cursor: string | null; pages: number }> {
   const query = { project_id: projectId, status, limit: PAGE }
-  const blocking = isAllowed ? parseIssues(payloadOf(await $.mcp.call(name, 'list_issues', { ...query, severity: 'blocking' }))) : []
   let data = payloadOf(await $.mcp.call(name, 'list_issues', query))
-  let list = mergeIssues(blocking, parseIssues(data))
+  let list = mergeIssues(parseIssues(data))
   let count = 1
 
   while (isAllowed && nextCursor(data) !== null && count < MAX_PAGES) {
@@ -1061,9 +1059,9 @@ async function listText($: Engine): Promise<string> {
   ].join('\n')
 }
 
-// What the meta picture takes of an issue: its number, and the type and severity when they are known words.
+// What the meta picture takes of an issue: its number, and whether it is urgent.
 function metaOf(issue: TuixIssue): MetaInput {
-  return { number: issue.number, type: issueTypeOf(issue.type), severity: issueSeverityOf(issue.severity) }
+  return { number: issue.number, urgent: issue.urgent }
 }
 
 // A drawing as an Svg element.
@@ -1077,7 +1075,7 @@ type CardOptions = {
   actions?: JSX.Element
 }
 
-// One issue as a card for the Desktop app: the status chip, the number, type and severity, the title as
+// One issue as a card for the Desktop app: the status chip, the number and the urgent mark, the title as
 // the lead, the facts, and the actions a caller gives. Report text goes in Text only, never in the SVG.
 function issueCard(el: DesktopElements, issue: TuixIssue, now: number, options: CardOptions): JSX.Element {
   const { Box, Button, Svg, Text } = el
@@ -1549,13 +1547,13 @@ function detailView($: Engine, el: DetailElements, parts: DetailParts): JSX.Elem
   const url = appLink(shown.appUrl ?? issue.appUrl)
   const meta = Svg === undefined ? undefined : metaSvg(metaOf(shown))
   const color = errorColor(parts)
-  const assignee = context?.workflow?.assignee ?? null
+  const turnPerson = context?.workflow?.turnPerson ?? null
   const facts = [
-    ...(Svg === undefined ? [STATUS_LABEL[shown.status], shown.type, shown.severity] : []),
+    ...(Svg === undefined ? [STATUS_LABEL[shown.status], shown.urgent ? 'urgent' : null] : []),
     shown.route,
     shown.environment,
     shown.author === null ? null : `by ${shown.author}`,
-    assignee === null ? null : `assigned to ${assignee}`,
+    turnPerson === null ? null : `${turnPerson}'s turn`,
     `${age(shown.updatedAt, now)} ago`,
   ]
   const isReading = report?.phase === 'loading' && running.has(`report:${issue.id}`)
@@ -1868,10 +1866,7 @@ export const register: Register = (on, options) => {
     return (
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="row" columnGap={1} alignItems="center" flexWrap="wrap">
-          <Box flexDirection="row" alignItems="flex-end">
-            <Text bold>tuix</Text>
-            {pictureOf(Svg, wordmarkDotSvg())}
-          </Box>
+          {pictureOf(Svg, logoSvg())}
           {projectPicker}
           <Select
             key="status"
@@ -2080,7 +2075,7 @@ export const register: Register = (on, options) => {
         {state.phase !== 'loading' && list.length === 0 && <Text dimColor>Nothing here.</Text>}
         {list.map(one => {
           const tail = [one.route, age(one.updatedAt, now)].filter(Boolean).join('  ')
-          const kind = oneLine([one.type, one.severity].filter(Boolean).join('·'), 40)
+          const kind = one.urgent ? 'urgent' : ''
           const head = `#${one.number} `
           const room = Math.max(10, columns - head.length - kind.length - tail.length - 4)
 

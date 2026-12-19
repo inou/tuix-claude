@@ -1,16 +1,21 @@
 {
   "name": "tuix",
-  "version": "0.3.0",
+  "version": "0.4.1",
   "description": "Tuix feedback in Claude Code: a pane of a project's issues, and /tuix to hand one to Claude to fix.",
   "author": {
-    "name": "Tuix"
+    "name": "Tuix",
+    "url": "https://tuix.app"
   },
+  "homepage": "https://tuix.app",
+  "repository": "https://github.com/inou/tuix-claude",
+  "license": "MIT",
+  "privacyPolicyUrl": "https://tuix.app/privacy",
   "types": "./types/index.d.ts",
   "userConfig": {
     "server": {
       "type": "string",
       "title": "Tuix MCP server",
-      "description": "The name of the Tuix MCP server as /mcp lists it. Leave empty to find it by name.",
+      "description": "The name of the Tuix MCP server as /mcp lists it. Leave empty to use the server of this plugin, or find one by name.",
       "default": ""
     },
     "project": {

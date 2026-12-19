@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "tuix": {
+      "type": "http",
+      "url": "https://tuix.app/mcp"
+    }
+  }
+}

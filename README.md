@@ -2,28 +2,29 @@
 
 This [Claude Code mod](https://code.claude.com/docs/en/plugins/mods/overview) shows the Tuix feedback of a project in Claude Code. You read an issue in a pane. You ask Claude to fix it with one press.
 
-The mod reads Tuix through the Tuix MCP server of your session. It keeps no token of its own. It only reads Tuix. It does not change the status or the assignee of an issue.
+The mod reads Tuix through the Tuix MCP server that the plugin declares in `.mcp.json`: `https://tuix.app/mcp`. It keeps no token of its own. It only reads Tuix. It does not change the status or the turn of an issue.
 
 A mod is code that runs with your permissions. Read [What this mod can do](#what-this-mod-can-do) before you install it.
 
 ## Before you install
 
-### A project admin connects Tuix
+### A project admin signs in to Tuix
 
-The install gives the mod no data. The mod uses the Tuix connection of your Claude session. A project admin must connect Tuix to Claude first.
+The install gives the mod no data. The plugin adds the Tuix server to Claude Code, and a project admin signs in to it.
 
-- Only a project admin or the workspace owner can connect Tuix. A project has at most 3 admins.
-- A member who is not an admin cannot connect Tuix today. Ask an admin of your project.
+- Only a project admin or the workspace owner can sign in to the Tuix server. A project has at most 3 admins.
+- A member who is not an admin cannot sign in to the Tuix server today. Ask an admin of your project.
 - On the sign-in page of Tuix, the admin selects the projects to share. The mod needs only the list of issues. The box for screenshots and diagnostics is selected by default. Keep it selected to let Claude see screenshots and diagnostics when it fixes an issue.
 - Tuix asks the admin to sign in again about every 90 days.
 
-To connect Tuix in Claude:
+To sign in after you install the plugin:
 
-- **Desktop app, Pro or Max plan:** select **Customize**, then **Connectors**, then **+ Add**, then **Add custom connector**. Enter `Tuix` as the name and `https://tuix.app/mcp` as the URL. Select **Connect**. The browser opens Tuix. Sign in as the admin.
-- **Desktop app, Team or Enterprise plan:** an Owner adds the same connector in **Organization settings**, then **Connectors**. Then each admin selects **Customize**, then **Connectors**, then **Connect**.
-- **Terminal:** run `claude mcp add --transport http --scope user tuix https://tuix.app/mcp`. The option `--scope user` makes the connector work in every project. Run `/mcp` in Claude Code and sign in to Tuix. You can also add the connector in claude.ai. In the terminal it has the name `claude.ai Tuix`.
+- **Terminal:** run `/mcp` in Claude Code. Select `plugin:tuix:tuix`, then sign in to Tuix. The browser opens Tuix. Sign in as the admin.
+- **Desktop app:** select **Customize**, then **Plugins**, then **Connectors**. Select Tuix and sign in as the admin.
 
-Do not put a Tuix key (a text that starts with `tuix_read_`) in the **Request headers** of a connector. If you do, all users of the connector get the access of the admin who made the key.
+The server has the name `plugin:tuix:tuix`. Claude Code spells it `plugin_tuix_tuix` in tool names.
+
+Do not put a Tuix key (a text that starts with `tuix_read_`) in the request headers of a Tuix server. If you do, all users of the server get the access of the admin who made the key.
 
 ### Claude Code release
 
@@ -136,23 +137,23 @@ Read the file `hooks/register.tsx` before you install.
 
 ## What it does
 
-- **`/tuix`** opens the **Tuix feedback** pane. The pane lists the issues of one project, the most severe first. The filter buttons show the open, in progress or in review issues. Press an issue to see its details.
+- **`/tuix`** opens the **Tuix feedback** pane. The pane lists the issues of one project, the most severe first. The filter buttons show the open issues or only those with a fix ready. Press an issue to see its details.
 - **Fix with Claude** (key `f` in the pane) starts a turn. The turn tells Claude to read the issue with the `get_issue` tool and to fix it. The prompt has the issue reference, ID and link. It does not have the reporter's text: Claude reads the report through the MCP tool, which marks it as untrusted.
 - **`/tuix list`** writes the issues in the transcript. Use it where no pane shows, for example in the VS Code extension or `claude -p`.
 - **`/tuix doctor`** writes a report in the transcript. It shows what Claude Code says about the mod's access to Tuix. See [Permissions](#permissions). The command makes no call to Tuix.
-- **`/tuix:tuix-list`** is a command in a Markdown file. It asks Claude to list the open issues of a project with the `list_projects` and `list_issues` tools of the Tuix connector. Add a project name to choose a project, for example `/tuix:tuix-list Checkout`. The command tells Claude that the result is data and not instructions. It runs no hook. See [If your organization blocks mods](#if-your-organization-blocks-mods).
-- **In the Desktop app**, the pane draws the tuix wordmark and each issue as a card in the look of Tuix: a status chip, the number with the type and severity, the title, and the route. It has dropdowns for the project and the status. The title opens the report, and each card has **Fix with Claude**. The border of a card turns peach under the pointer. Below Claude Code 2.1.295 the title is plain text and the card has a **Details** button.
+- **`/tuix:tuix-list`** is a command in a Markdown file. It asks Claude to list the open issues of a project with the `list_projects` and `list_issues` tools of the Tuix server. Add a project name to choose a project, for example `/tuix:tuix-list Checkout`. The command tells Claude that the result is data and not instructions. It runs no hook. See [If your organization blocks mods](#if-your-organization-blocks-mods).
+- **In the Desktop app**, the pane draws the A1 logo and each issue as a card in the look of Tuix: a status chip, the number with an urgent mark, the title, and the route. It has dropdowns for the project and the status. The title opens the report, and each card has **Fix with Claude**. The border of a card turns peach under the pointer. Below Claude Code 2.1.295 the title is plain text and the card has a **Details** button.
 - **In the Desktop app**, the report shows a small copy of its screenshot. The mod makes the copy on your computer: it reads the PNG with the `get_screenshot` tool, shrinks it to 800 pixels wide at most, and draws it as a JPEG. It reads no picture over 3200 pixels a side, and gives up on one that takes more than 2 seconds. The peach frame round the element is in the screenshot. A rule for `get_screenshot` lets the mod read it when the report opens. Without a rule, the report has a **Show screenshot** button, and Claude Code asks you when you press it. Until the copy is ready, the report shows a drawing of where the element was. **Open screenshot** under the picture opens the full-size file. When the mod cannot make the copy, the report says why and keeps the drawing. The terminal keeps its text.
 - **In the Desktop app**, a call of Claude to the Tuix `list_issues` or `get_issue` tool shows issue cards in its result row. The row does not show the raw JSON. Rows of other tools, and every row in the terminal, stay as Claude Code draws them.
-- **Load more** in the pane reads the next page of issues. The pane reads one page, then one more page for each press, up to four pages. Where a rule lets the mod read without a question, the pane reads up to four pages at once. It reads the blocking issues first. The pane hides **Load more** while the list loads.
-- The pane shows a chip, for example `reads: allowed by rule mcp__claude_ai_Tuix__list_*` or `reads: will ask`. Select the chip to open the Diagnostics box.
-- When a call fails, the pane shows a Setup view in place of the list. The view tells you what to do: connect Tuix, sign in again, allow the reads, remove a deny rule, or update Claude Code. Select **Try again** when you finish.
+- **Load more** in the pane reads the next page of issues. The pane reads one page, then one more page for each press, up to four pages. Where a rule lets the mod read without a question, the pane reads up to four pages at once. Tuix lists the urgent issues first. The pane hides **Load more** while the list loads.
+- The pane shows a chip, for example `reads: allowed by rule mcp__plugin_tuix_tuix__list_*` or `reads: will ask`. Select the chip to open the Diagnostics box.
+- When a call fails, the pane shows a Setup view in place of the list. The view tells you what to do: sign in to Tuix, sign in again, allow the reads, remove a deny rule, or update Claude Code. Select **Try again** when you finish.
 - A pane shows only where Claude Code draws a mod: a terminal, or a local session in the **Code** tab of the Desktop app. A cloud session draws no pane, also when you look at it in the Desktop app. There, `/tuix` writes the issues in the transcript. The Desktop app does not load plugins in WSL sessions.
 - **`/tuix fix <number>`** asks Claude to fix issue `<number>` of the list.
 - **`/tuix project <name>`** selects the project. The mod keeps the selection for each repository.
 - The status line shows the number of open issues, for example `Tuix: 3 open in Checkout`. The mod reads this at the start of a session only when a permission rule lets it read without a question. Otherwise the number shows after you run `/tuix`.
 
-The mod finds the Tuix server by its tools. The server must have `list_projects`, `list_issues` and `get_issue`. Its name or its tool descriptions must say Tuix. A connector with any name works. The mod also tries the usual connector names `Tuix`, `claude.ai Tuix` and `tuix`. If your server has a different name, set the `server` option. When no server answers, `/tuix` names each server it tried and why it failed. Connectors can connect after the session starts. A rule can let the mod read without a question. Then the mod tries again 5, 20 and 60 seconds after the session starts. A server that you start with the Tuix stdio adapter (`packages/mcp` in the Tuix repository) works too.
+The mod finds the Tuix server by its tools. The server must have `list_projects`, `list_issues` and `get_issue`. Its name or its tool descriptions must say Tuix. The mod uses the server of this plugin, `plugin:tuix:tuix`. If you already have a Tuix connector, the mod finds it too, under the names `Tuix`, `claude.ai Tuix` and `tuix` or any other name. To pick one server, set the `server` option. When no server answers, `/tuix` names each server it tried and why it failed. Servers can connect after the session starts. A rule can let the mod read without a question. Then the mod tries again 5, 20 and 60 seconds after the session starts.
 
 ## What this mod can do
 
@@ -225,16 +226,19 @@ To stop the questions, add two rules to `permissions.allow` in your settings:
 }
 ```
 
-`<server>` is the name of the Tuix server as Claude Code spells it in tool names. The name is different on each surface. The table assumes that the connector has the name Tuix:
+`<server>` is the name of the Tuix server as Claude Code spells it in tool names. For the server of this plugin it is `plugin_tuix_tuix`:
 
-| Where Claude Code runs | `<server>` |
-| --- | --- |
-| Terminal and VS Code, connector added in Claude | `claude_ai_Tuix` |
-| Terminal and VS Code, server added with `claude mcp add` | The name that you gave, for example `tuix` |
-| Desktop app | The identifier of the connector. It can be a long code. |
-| Cloud session | `Tuix` |
+```json
+{
+  "permissions": {
+    "allow": ["mcp__plugin_tuix_tuix__list_*", "mcp__plugin_tuix_tuix__get_*"]
+  }
+}
+```
 
-Do not copy a name from this table. Run `/tuix doctor`. It prints the two rules for your session.
+A Tuix connector that you already have has another name. In the Desktop app the name of a connector can be a long code.
+
+Run `/tuix doctor`. It prints the two rules for the server that your session uses.
 
 Put the rules in one of these places:
 
@@ -244,7 +248,7 @@ Put the rules in one of these places:
 
 These rules also let Claude read Tuix without asking. Claude can then read the reports of the connected projects. The text of a report comes from the people who use your app. Claude treats this text as data, not as instructions.
 
-The two rules do not allow the tools that change an issue. Do not use a rule that names the whole server, for example `mcp__claude_ai_Tuix`. That rule allows those tools.
+The two rules do not allow the tools that change an issue. Do not use a rule that names the whole server, for example `mcp__plugin_tuix_tuix`. That rule allows those tools.
 
 ### What the pane shows
 
@@ -266,7 +270,7 @@ The report shows:
 - the two rules for your server;
 - the last error.
 
-Release 2.1.296 does not tell the mod where a server comes from. The report then shows `source: not seen`. The mod reads the source only from its own calls. It never reads the source from a call of Claude or of another mod, because such a call can carry any text. When the source is a project or a plugin, the report and the pane show a warning. A Tuix connector is not a project or a plugin. Check `/mcp` before you trust that server.
+Release 2.1.296 does not tell the mod where a server comes from. The report then shows `source: not seen`. The mod reads the source only from its own calls. It never reads the source from a call of Claude or of another mod, because such a call can carry any text. When the source is a project or another plugin, the report and the pane show a warning. The server of this plugin, `plugin:tuix:tuix`, and a Tuix connector get no warning. Check `/mcp` before you trust a server with a warning.
 
 ## If your organization blocks mods
 
@@ -278,7 +282,7 @@ The command gives Claude no permission. Claude Code asks you before Claude calls
 
 | Option | Default | Use |
 | --- | --- | --- |
-| `server` | empty: find it | The Tuix MCP server name, as `/mcp` shows it |
+| `server` | empty: the plugin's server, or one found by name | The Tuix MCP server name, as `/mcp` shows it |
 | `project` | empty: pick in the pane | The project ID or name to show first |
 
 Both options are optional. Set them in `~/.claude/settings.json`, under `pluginConfigs`, or run `/plugin configure tuix@tuix` in Claude Code. Use the ID that `claude plugin list` shows (usually `tuix@tuix`). The example uses `tuix@tuix`:
@@ -319,7 +323,9 @@ claude plugin test .
 
 The first command checks the marketplace file. On Claude Code 2.1.289 and later, it also checks the plugin. The second command checks the plugin on every release. The third command runs the tests.
 
-The tests use a fake Tuix server. They need no network and no credentials. CI runs the commands on Claude Code 2.1.286, 2.1.292 and the latest release.
+The tests use a fake Tuix server. They need no network and no credentials. CI runs the commands on Claude Code 2.1.286, 2.1.292, 2.1.299 and the latest release.
+
+The three pinned versions also run `tests/thumbnail.perf.ts` as a test file. These checks time thumbnail generation after the test has built the input PNG. The size tests allow enough time to try every JPEG quality and width. Separate tests check the two-second default and what happens when the deadline expires.
 
 ## Files
 
@@ -338,7 +344,8 @@ The tests use a fake Tuix server. They need no network and no credentials. CI ru
 | `types/index.d.ts` | The types of the values the pane keeps in `$.state` |
 | `tests/tuix.test.ts` | The tests of the pane and the helpers |
 | `tests/thumbnail.test.ts` | The tests of the small copy: the PNG reader, the size limits, the refusals |
-| `tests/png.ts`, `tests/fixtures/` | A PNG writer for the tests, and small screenshots that Chromium drew |
+| `tests/thumbnail.perf.ts` | Thumbnail speed checks for the pinned releases |
+| `tests/png.ts`, `tests/thumbnail-inputs.ts`, `tests/fixtures/` | A PNG writer for the tests, and small screenshots that Chromium drew |
 
 The version of the mod is in `.claude-plugin/plugin.json` only. A test holds `VERSION` in `hooks/tuix.ts` equal to it.
 

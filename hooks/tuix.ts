@@ -23,7 +23,8 @@ import type {
   TuixThumb,
   TuixWorkflow,
 } from '../types'
-import { MUTED, PEACH, PEACH_TEXT, round } from './look'
+import { logo } from './logo'
+import { MUTED, PEACH_TEXT, round } from './look'
 import type { Picture, Tone } from './look'
 import { BASE64 } from './thumbnail'
 import type { Thumbnail } from './thumbnail'
@@ -32,24 +33,46 @@ import type { Thumbnail } from './thumbnail'
 // We draw it as plain text and never put it in a prompt.
 
 // The version of the mod. A test holds it equal to `version` in .claude-plugin/plugin.json.
-export const VERSION = '0.3.0'
+export const VERSION = '0.4.1'
 
 // The oldest Claude Code release the mod runs on.
 export const MIN_ENGINE = '2.1.286'
 
-export const FILTERS: readonly IssueStatus[] = ['open', 'in_progress', 'in_review']
+// The server's `open` filter includes the issues whose fix is ready, so one filter lists
+// everything open and nothing is listed twice. Fix ready is told apart by `state`.
+export const FILTERS: readonly IssueStatus[] = ['open']
 
 export const STATUS_LABEL: Record<IssueStatus, string> = {
   open: 'Open',
-  in_progress: 'In progress',
-  in_review: 'In review',
-  done: 'Done',
-  wont_fix: "Won't fix",
+  fix_ready: 'Fix ready',
+  fixed: 'Fixed',
   closed: 'Closed',
 }
 
 const STATUSES = new Set<string>(Object.keys(STATUS_LABEL))
-const SEVERITY_RANK: Record<string, number> = { blocking: 0, major: 1, minor: 2 }
+
+// The stored and older names, read as the state people see.
+const STATE_OF_NAME: Record<string, IssueStatus> = {
+  in_progress: 'open',
+  acknowledged: 'open',
+  fixed_awaiting_deploy: 'open',
+  in_review: 'fix_ready',
+  awaiting_verification: 'fix_ready',
+  done: 'fixed',
+  resolved: 'fixed',
+  wont_fix: 'closed',
+}
+
+/**
+ * Returns the state of a name the server sends, the one people see (open, fix_ready, fixed, closed) or an older one
+ * (the stored status, the legacy statuses); null for a name the mod does not know.
+ */
+export function stateName(value: unknown): IssueStatus | null {
+  if (typeof value !== 'string') return null
+  if (STATUSES.has(value)) return value as IssueStatus
+
+  return STATE_OF_NAME[value] ?? null
+}
 
 export type ToolName = { name: string; description?: string }
 
@@ -336,7 +359,11 @@ export type SetupGuide = {
   warning?: string
 }
 
-const CONNECTOR_URL = 'https://tuix.app/mcp'
+// The Tuix server that this plugin declares in .mcp.json, as Claude Code names it.
+export const PLUGIN_SERVER = 'plugin:tuix:tuix'
+
+// The step that comes first when the session has no Tuix server.
+const PLUGIN_STEP = 'Check that the Tuix plugin is on. It brings the Tuix server.'
 
 // The lines of a task for each surface that draws. A session on one surface needs
 // no label. A session with no terminal and no Desktop app (the mobile app, a cloud
@@ -383,24 +410,17 @@ export function setupGuide(input: {
     case 'no-server':
       return {
         title: 'Claude Code has no Tuix server',
-        steps: perSurface(
-          surfaces,
-          [
-            'Open Customize, then Connectors.',
-            'Select Add, then Add custom connector.',
-            `Enter the URL ${CONNECTOR_URL}.`,
-            'Sign in to Tuix.',
-          ],
-          [`Run this command in your shell: claude mcp add --transport http tuix ${CONNECTOR_URL}`, 'Run /mcp.', 'Sign in to Tuix.'],
-          [
-            'Open Settings, then Connectors, in Claude.',
-            'Select Add custom connector.',
-            `Enter the URL ${CONNECTOR_URL}.`,
-            'Sign in to Tuix.',
-          ],
-        ),
+        steps: [
+          PLUGIN_STEP,
+          ...perSurface(
+            surfaces,
+            ['Open Customize, then Plugins, then Connectors.', 'Select Tuix and sign in.'],
+            ['Run /mcp.', `Select ${PLUGIN_SERVER} and sign in to Tuix.`],
+            ['Run /mcp in a terminal session.', `Select ${PLUGIN_SERVER} and sign in to Tuix.`],
+          ),
+        ],
         rules: [],
-        // A connector that needs a sign-in has no tools, so Claude Code words it as a missing tool.
+        // A server that needs a sign-in has no tools, so Claude Code words it as a missing tool.
         notes: ['If Tuix shows as needs authentication, sign in to it again.'],
         ...extra,
       }
@@ -410,7 +430,7 @@ export function setupGuide(input: {
         title: 'Tuix needs you to sign in again',
         steps: perSurface(
           surfaces,
-          ['Open Customize, then Connectors.', 'Select the Tuix connector.', 'Sign in again.'],
+          ['Open Customize, then Plugins, then Connectors.', 'Select Tuix.', 'Sign in again.'],
           ['Run /mcp.', 'Select the Tuix server.', 'Sign in again.'],
           ['Open Settings, then Connectors, in Claude.', 'Select the Tuix connector.', 'Sign in again.'],
         ),
@@ -489,15 +509,21 @@ export function sourceOf(tool: string, origin: unknown, server: string | undefin
 }
 
 /**
- * Returns the warning for a server defined in a project or a plugin, not by a
- * connector the person added, or undefined for any other source.
+ * Returns the warning for a server defined in a project or in another plugin,
+ * not by this plugin or a connector the person added, or undefined for any
+ * other source.
  */
 export function sourceWarning(server: string, source: string | undefined): string | undefined {
   if (source === undefined || !FLAGGED_SOURCES.has(source)) {
     return undefined
   }
 
-  return `Warning: the server "${oneLine(server, 60)}" comes from a ${source} setting, not from a Tuix connector. Check /mcp.`
+  // The server this plugin declares is the one it should use.
+  if (source === 'plugin' && serverKey(server) === serverKey(PLUGIN_SERVER)) {
+    return undefined
+  }
+
+  return `Warning: the server "${oneLine(server, 60)}" comes from a ${source} setting, not from the Tuix plugin or a Tuix connector. Check /mcp.`
 }
 
 export type DoctorFacts = {
@@ -659,9 +685,8 @@ export function parseIssues(data: Record<string, unknown>): TuixIssue[] {
       reference: oneLine(text(row.reference) ?? `#${row.number}`, 80),
       title: oneLine(text(row.title) ?? '(no title)', 200),
       body: multiLine(text(row.body) ?? '', 4000),
-      status: STATUSES.has(String(row.status)) ? (row.status as IssueStatus) : 'open',
-      type: text(row.type) ?? null,
-      severity: text(row.severity) ?? null,
+      status: stateName(row.state) ?? stateName(row.status) ?? 'open',
+      urgent: row.urgent === true,
       route: text(row.route) ? oneLine(String(row.route), 120) : null,
       environment: text(row.environment) ? oneLine(String(row.environment), 40) : null,
       author: author ? oneLine(author, 80) : null,
@@ -676,7 +701,7 @@ export function parseIssues(data: Record<string, unknown>): TuixIssue[] {
 }
 
 function sortIssues(issues: TuixIssue[]): TuixIssue[] {
-  return issues.sort((a, b) => rank(a.severity) - rank(b.severity) || b.updatedAt.localeCompare(a.updatedAt))
+  return issues.sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.updatedAt.localeCompare(a.updatedAt))
 }
 
 /**
@@ -890,17 +915,57 @@ function activityText(row: Record<string, unknown>): string {
   const actor = line(row.actor, 80) ?? 'Someone'
   const kind = line(row.kind, 40) ?? 'event'
   const to = line(row.to, 80)
-  const status = typeof row.to === 'string' && STATUSES.has(row.to) ? STATUS_LABEL[row.to as IssueStatus] : null
+  const state = stateName(row.to)
+  const status = state === null ? null : STATUS_LABEL[state]
 
   switch (kind) {
     case 'status':
-    case 'triage':
-      return `${actor} changed the status${status === null ? '' : ` to ${status}`}${row.comment_id === undefined ? '' : ', with a note'}.`
+    case 'triage': {
+      const note = row.comment_id === undefined ? '' : ', with a note'
+      const said: Record<string, string> = {
+        fix_ready: 'marked the fix ready',
+        works: 'confirmed the fix',
+        still_broken: 'said it is still broken',
+        close: 'closed it',
+        reopen: 'reopened it',
+        auto_close: 'closed it automatically after 14 days',
+        release: 'shipped the fix, ready to check',
+      }
+      const action = typeof row.action === 'string' ? said[row.action] : undefined
+
+      if (action !== undefined) return `${actor} ${action}${note}.`
+
+      return `${actor} changed the status${status === null ? '' : ` to ${status}`}${note}.`
+    }
 
     case 'assigned':
       if (to === null) return `${actor} removed the assignee.`
 
       return row.self === true ? `${actor} took the issue.` : `${actor} assigned ${to}.`
+
+    case 'turn_passed':
+      return to === null ? `${actor} left the issue unclaimed.` : `${actor} passed the turn to ${to}.`
+
+    case 'turn_taken':
+      return `${actor} took the turn.`
+
+    case 'urgent_set':
+      return `${actor} marked it urgent.`
+
+    case 'urgent_cleared':
+      return `${actor} cleared urgent.`
+
+    case 'works':
+      return `${actor} confirmed the fix.`
+
+    case 'still_broken':
+      return `${actor} said it is still broken.`
+
+    case 'closed':
+      return `${actor} closed it.`
+
+    case 'reopened':
+      return `${actor} reopened it.`
 
     case 'fixed': {
       const commit = line(row.commit, 60)
@@ -914,9 +979,10 @@ function activityText(row: Record<string, unknown>): string {
 
       return `${actor} reviewed the fix.`
 
+    case 'fix_ready':
     case 'in_review':
     case 'awaiting_verification':
-      return 'A release shipped the fix. It is ready for review.'
+      return 'A release shipped the fix. It is marked Fix ready.'
 
     case 'auto_closed':
       return 'Tuix closed the issue after 14 days in review.'
@@ -933,7 +999,7 @@ function parseWorkflow(value: unknown): TuixWorkflow | null {
   const shown = history.slice(-LIMITS.history)
 
   return {
-    assignee: personName(value.assignee),
+    turnPerson: personName(value.turn_person ?? value.assignee),
     history: shown.map((row): TuixActivity => ({ at: line(row.at, 40) ?? '', text: activityText(row) })),
     hasMoreHistory: value.history_truncated === true || history.length > shown.length,
   }
@@ -1338,11 +1404,10 @@ export function fixPrompt(issue: TuixIssue, server: string): string {
 }
 
 /**
- * One line for an issue: number, kind, severity, title, route and age.
+ * One line for an issue: number, urgent, title, route and age.
  */
 export function issueLine(issue: TuixIssue, now: number): string {
-  const kind = [issue.type, issue.severity].filter(Boolean).join('·')
-  const parts = [`#${issue.number}`, kind, issue.title, issue.route ?? '', age(issue.updatedAt, now)]
+  const parts = [`#${issue.number}`, issue.urgent ? 'urgent' : '', issue.title, issue.route ?? '', age(issue.updatedAt, now)]
 
   return parts.filter(Boolean).join('  ')
 }
@@ -1404,26 +1469,6 @@ export function issuesOf(kind: TuixToolKind, data: Record<string, unknown>): Tui
   return kind === 'get_issue' ? parseIssues({ issues: [data.issue] }) : parseIssues(data)
 }
 
-export type IssueType = 'bug' | 'ux' | 'question' | 'idea'
-export type IssueSeverity = 'blocking' | 'major' | 'minor'
-
-const TYPE_LABEL: Record<IssueType, string> = { bug: 'Bug', ux: 'UX', question: 'Question', idea: 'Idea' }
-const SEVERITY_LABEL: Record<IssueSeverity, string> = { blocking: 'Blocking', major: 'Major', minor: 'Minor' }
-
-/**
- * Returns the type a report names when it is one of the four types, or null.
- */
-export function issueTypeOf(value: string | null): IssueType | null {
-  return (Object.keys(TYPE_LABEL) as IssueType[]).find(key => key === value) ?? null
-}
-
-/**
- * Returns the severity a report names when it is one of the three, or null.
- */
-export function issueSeverityOf(value: string | null): IssueSeverity | null {
-  return (Object.keys(SEVERITY_LABEL) as IssueSeverity[]).find(key => key === value) ?? null
-}
-
 // The headings of the parts of a report. The Desktop app draws them as pictures.
 export const SECTION_LABELS = [
   'Where',
@@ -1451,16 +1496,13 @@ export type SectionLabel = (typeof SECTION_LABELS)[number]
 // are opaque (the translucent colours of the dashboard over its dark pane, #262624), so a chip is the same
 // on any pane.
 const OPEN: { bg: Tone; ink: Tone } = { bg: ['#fde6dc', '#493d35'], ink: ['#8a3a1a', '#ffc8ae'] }
-const IN_PROGRESS: { bg: Tone; ink: Tone } = { bg: ['#fbf0cf', '#474235'], ink: ['#6b5210', '#f6dc9c'] }
-const IN_REVIEW: { bg: Tone; ink: Tone } = { bg: ['#d9f2ed', '#33403c'], ink: ['#0f5c52', '#9ae8da'] }
+const FIX_READY: { bg: Tone; ink: Tone } = { bg: ['#d9f2ed', '#33403c'], ink: ['#0f5c52', '#9ae8da'] }
 const SETTLED: { bg: Tone; ink: Tone } = { bg: ['#ebe7f6', '#3a383d'], ink: ['#4c4570', '#d3ccf0'] }
 
 const STATUS_TONE: Record<IssueStatus, { bg: Tone; ink: Tone }> = {
   open: OPEN,
-  in_progress: IN_PROGRESS,
-  in_review: IN_REVIEW,
-  done: SETTLED,
-  wont_fix: SETTLED,
+  fix_ready: FIX_READY,
+  fixed: SETTLED,
   closed: SETTLED,
 }
 
@@ -1520,11 +1562,11 @@ function paint(name: string, tone: Tone): string {
 
 /**
  * Returns the chip of a status: the word on the pair of colours the dashboard uses.
- * Open is peach, In progress gold, In review aqua, and the settled ones lavender.
+ * Open is peach, Fix ready aqua, and the settled ones lavender.
  */
 export function statusChipSvg(status: IssueStatus): Picture {
   // A status the mod does not know reads as open, as parseIssues takes it.
-  const known: IssueStatus = STATUSES.has(status) ? status : 'open'
+  const known: IssueStatus = stateName(status) ?? 'open'
   const tone = STATUS_TONE[known]
   const label = STATUS_LABEL[known]
   const length = round(sansWidth(label, 11))
@@ -1557,18 +1599,16 @@ function monoLine(runs: readonly Run[], size: number, spacing: number, y: number
   return { text, width: Math.ceil(length) }
 }
 
-// What the meta line takes of an issue: its number, and the type and severity when they are known words.
-export type MetaInput = { number: number; type: IssueType | null; severity: IssueSeverity | null }
+// What the meta line takes of an issue: its number, and whether it is urgent.
+export type MetaInput = { number: number; urgent: boolean }
 
 /**
- * Returns the meta line of an issue, such as `#12 · BUG · BLOCKING`: the number in muted ink, and the
- * type and the severity in small peach text. It is undefined when there is nothing to show.
+ * Returns the meta line of an issue, such as `#12 · URGENT`: the number in muted ink, and the
+ * urgent mark in small peach text. It is undefined when there is nothing to show.
  */
 export function metaSvg(input: MetaInput): Picture | undefined {
   const number = Number.isSafeInteger(input.number) && input.number >= 0 ? [`#${input.number}`] : []
-  const type = issueTypeOf(input.type)
-  const severity = issueSeverityOf(input.severity)
-  const words = [type === null ? '' : TYPE_LABEL[type], severity === null ? '' : SEVERITY_LABEL[severity]].filter(word => word !== '')
+  const words = input.urgent === true ? ['Urgent'] : []
 
   if (number.length + words.length === 0) {
     return undefined
@@ -1600,34 +1640,8 @@ export function sectionLabelSvg(label: SectionLabel): Picture {
   return { source, alt: known, width: Math.max(1, line.width), height }
 }
 
-// The dot of the wordmark. The Desktop app draws the word `tuix` as bold Text and the dot beside it as this
-// picture: no ink for a word reads on a light pane and on a dark one, but the peach does, so the dot is a
-// picture and the word takes the colour of the pane. The dot is about the size of a full stop at 14 pixels.
-// The row aligns to the end, so the foot of the picture is the foot of the line of Text, a little below its
-// baseline. The foot of the dot is 5.4 pixels above the foot of the picture, which puts it on the baseline to
-// within a pixel for a sans font of 13 to 15 pixels and a line height of 1.3 to 1.5. The dot is a little left
-// of the middle, so the space after the word is small, and the glow that reaches past the left edge is too
-// faint there to show a cut.
-const DOT_RADIUS = 2.1
-const DOT_REACH = 6
-const DOT_WIDTH = 12
-const DOT_HEIGHT = 14
-const DOT_X = 5
-const DOT_Y = 6.5
-
-/**
- * Returns the dot of the wordmark: the round peach dot with its soft glow. It holds no text and has one
- * colour in both schemes. Beside the word `tuix` in bold Text it makes the wordmark.
- */
-export function wordmarkDotSvg(): Picture {
-  const stop = (offset: number, opacity: number) => `<stop offset="${offset}" stop-color="${PEACH}" stop-opacity="${opacity}"/>`
-  const gradient = `<defs><radialGradient id="glow">${stop(0, 0.45)}${stop(0.3, 0.34)}${stop(0.6, 0.12)}${stop(1, 0)}</radialGradient></defs>`
-  const shapes =
-    gradient +
-    `<circle cx="${DOT_X}" cy="${DOT_Y}" r="${DOT_REACH}" fill="url(#glow) none"/>` +
-    `<circle cx="${DOT_X}" cy="${DOT_Y}" r="${DOT_RADIUS}" fill="${PEACH}"/>`
-
-  return { source: picture(DOT_WIDTH, DOT_HEIGHT, {}, shapes), alt: 'dot', width: DOT_WIDTH, height: DOT_HEIGHT }
+export function logoSvg(): Picture {
+  return { source: logo, alt: 'Tuix', width: 99, height: 30 }
 }
 
 // The ground of a screenshot picture before its image shows, and the line round it: the lavender of the
@@ -1738,10 +1752,6 @@ function safeUrl(value: unknown): string | null {
   } catch {
     return null
   }
-}
-
-function rank(severity: string | null): number {
-  return severity === null ? 3 : (SEVERITY_RANK[severity] ?? 3)
 }
 
 function text(value: unknown): string | undefined {
