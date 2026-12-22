@@ -2,12 +2,15 @@
   "name": "tuix",
   "description": "Tuix feedback in Claude Code.",
   "owner": {
-    "name": "Tuix"
+    "name": "Tuix",
+    "url": "https://tuix.app"
   },
   "plugins": [
     {
       "name": "tuix",
       "source": "./",
+      "author": { "name": "Tuix", "url": "https://tuix.app" },
+      "homepage": "https://tuix.app",
       "description": "A pane of a project's Tuix issues, and /tuix to hand one to Claude to fix. The code is the hooks module hooks/register.tsx.",
       "commands": ["./commands/tuix-list.md"]
     }

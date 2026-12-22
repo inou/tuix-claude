@@ -1,12 +1,13 @@
 {
   "name": "tuix",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Tuix feedback in Claude Code: a pane of a project's issues, and /tuix to hand one to Claude to fix.",
   "author": {
     "name": "Tuix",
     "url": "https://tuix.app"
   },
   "homepage": "https://tuix.app",
+  "icon": "./.claude-plugin/icon.png",
   "repository": "https://github.com/inou/tuix-claude",
   "license": "MIT",
   "privacyPolicyUrl": "https://tuix.app/privacy",

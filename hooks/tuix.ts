@@ -33,7 +33,7 @@ import type { Thumbnail } from './thumbnail'
 // We draw it as plain text and never put it in a prompt.
 
 // The version of the mod. A test holds it equal to `version` in .claude-plugin/plugin.json.
-export const VERSION = '0.4.2'
+export const VERSION = '0.4.3'
 
 // The oldest Claude Code release the mod runs on.
 export const MIN_ENGINE = '2.1.286'
